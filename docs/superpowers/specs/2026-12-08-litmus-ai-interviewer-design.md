@@ -1,15 +1,15 @@
-# Attest — Evidence-Grounded Local AI Interviewer Design Spec
+# Litmus — Evidence-Grounded Local AI Interviewer Design Spec
 
 **Date:** 2026-12-08  
-**Project Directory:** `/home/asus-ronak/.gemini/antigravity/scratch/attest`  
+**Project Directory:** `/home/asus-ronak/.gemini/antigravity/scratch/litmus`  
 **Build Style:** Step-by-step incremental phases (`vigil` workflow: small testable steps → run on real sample candidates → plain-English walkthrough → break-and-fix checks → Git checkpoints).  
-**Primary Submission Target:** Clean Python repository + offline **Kaggle Notebook** (`1× NVIDIA T4 16 GB VRAM, 30 GB RAM`, ending with `from harness import run; run(AttestCopilot())`), with local laptop dev support (`RTX 2050 4 GB VRAM, ~8 GB RAM`).
+**Primary Submission Target:** Clean Python repository + offline **Kaggle Notebook** (`1× NVIDIA T4 16 GB VRAM, 30 GB RAM`, ending with `from harness import run; run(LitmusCopilot())`), with local laptop dev support (`RTX 2050 4 GB VRAM, ~8 GB RAM`).
 
 ---
 
 ## 1. Problem & Non-Negotiable Constraints
 
-Attest screens and validates candidate projects from their real code, git history, and build/run logs against a job description, conducts an adaptive technical interview (up to 10 questions) in either **`copilot`** or **`ai_only`** mode, produces a strictly traceable final report, and deterministically ranks multiple candidates interviewed for the same job.
+Litmus screens and validates candidate projects from their real code, git history, and build/run logs against a job description, conducts an adaptive technical interview (up to 10 questions) in either **`copilot`** or **`ai_only`** mode, produces a strictly traceable final report, and deterministically ranks multiple candidates interviewed for the same job.
 
 ### Hard Competition Rules
 1. **100% Local & Offline at Runtime:** No hosted model APIs. Kaggle setup cells may install pinned packages and download pinned model weights; once `start()` or `rank()` begins, zero network access is allowed.
@@ -31,11 +31,11 @@ Attest screens and validates candidate projects from their real code, git histor
 
 ## 2. Architecture Overview ("Best of All Worlds")
 
-Attest combines **zero-VRAM deterministic Python forensics** with a **compact, grammar-constrained local GGUF LLM (`llama-cpp-python`)** and **on-demand code-aware BM25 retrieval**.
+Litmus combines **zero-VRAM deterministic Python forensics** with a **compact, grammar-constrained local GGUF LLM (`llama-cpp-python`)** and **on-demand code-aware BM25 retrieval**.
 
 ```text
-attest/
-├── src/attest/
+litmus/
+├── src/litmus/
 │   ├── copilot.py          # 7-method harness adapter (start/suggest/asked/record/notes/report/rank)
 │   ├── config.py           # Pinned model tiers, token/time budgets, deterministic seeds
 │   ├── schemas.py          # Pydantic models mirroring harness JSON schemas
@@ -59,7 +59,7 @@ attest/
 │   │   └── ranker.py       # Standalone deterministic N-way evidence ranker
 │   └── telemetry.py        # Latency, peak RAM (resource.getrusage), and peak VRAM logging
 ├── notebooks/
-│   └── kaggle_submission.ipynb # Pinned setup + offline run(AttestCopilot())
+│   └── kaggle_submission.ipynb # Pinned setup + offline run(LitmusCopilot())
 ├── tests/
 │   ├── unit/               # Isolated tests per module
 │   ├── personas/           # 6 scripted candidate personas + adversarial/fairness/repro suites
@@ -134,7 +134,7 @@ Runs with zero LLM calls and zero `start()` state:
 
 ## 6. Phased Implementation Roadmap & Verification
 
-1. **Phase 1 — Foundation & Harness Skeleton:** Repo setup (`uv`), `schemas.py`, `MockLLM` + `llama-cpp-python` adapter, Exit Code 0 minimal `AttestCopilot`.
+1. **Phase 1 — Foundation & Harness Skeleton:** Repo setup (`uv`), `schemas.py`, `MockLLM` + `llama-cpp-python` adapter, Exit Code 0 minimal `LitmusCopilot`.
 2. **Phase 2 — Deterministic Forensics & Evidence Vault:** `git_forensics.py`, `code_indexer.py`, `build_parser.py`, `doc_parser.py` (with PII scrubber), `injection_guard.py`, `evidence.py`, `retriever.py` — tested live on all 6 sample candidates.
 3. **Phase 3 — Preparation (`start`) & Claim Verification:** Project matching, claim checking, JD relevance ranking, brief + 4-area interview plan.
 4. **Phase 4 — Adaptive Interview Loop (`suggest`, `asked`, `record`, `notes`):** State machine, anti-AI-cheating questions, human override adaptation, `ai_only` stopping rule, anti-injection grading.
