@@ -35,6 +35,7 @@ class LitmusConfig(BaseModel):
     n_gpu_layers: int = -1
     temperature: float = 0.0
     seed: int = 42
+    enable_prefix_cache: bool = True
     max_questions: int = 10
     start_budget_seconds: float = 540.0
     call_budget_seconds: float = 16.0
@@ -49,9 +50,12 @@ class LitmusConfig(BaseModel):
         model_path = os.environ.get("LITMUS_MODEL_PATH") or None
         n_ctx = int(os.environ.get("LITMUS_N_CTX", "8192"))
         n_gpu_layers = int(os.environ.get("LITMUS_N_GPU_LAYERS", "-1"))
+        prefix_raw = os.environ.get("LITMUS_PREFIX_CACHE", "1").strip().lower()
+        enable_prefix_cache = prefix_raw not in {"0", "false", "no", "off"}
         return cls(
             model_tier=tier,  # type: ignore[arg-type]
             model_path=model_path,
             n_ctx=n_ctx,
             n_gpu_layers=n_gpu_layers,
+            enable_prefix_cache=enable_prefix_cache,
         )

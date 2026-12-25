@@ -11,10 +11,18 @@ class LLMResponse:
     completion_tokens: int
     elapsed_seconds: float
     finish_reason: str
+    prefix_cache_hit: bool = False
 
 
 class LocalLLM(ABC):
     """Minimal native interface for deterministic local structured JSON generation."""
+
+    def set_prefix(self, prefix_text: str) -> None:
+        """Optionally pin an immutable prompt prefix for multi-turn KV-cache reuse."""
+        del prefix_text
+
+    def clear_prefix(self) -> None:
+        """Release any saved KV-cache prefix snapshot."""
 
     @abstractmethod
     def complete_json(

@@ -9,12 +9,14 @@ from litmus.llm.base import LLMResponse, LocalLLM
 
 
 class LlamaCppLLM(LocalLLM):
-    """Deterministic llama-cpp-python backend with GBNF JSON schema enforcement."""
+    """Deterministic llama-cpp-python backend with GBNF JSON schema & KV-cache prefix reuse."""
 
     def __init__(self, config: LitmusConfig) -> None:
         self._config = config
         self._llm: Any | None = None
         self._grammar_cache: dict[str, Any] = {}
+        self._prefix_text: str | None = None
+        self._prefix_state: Any | None = None
 
     def _ensure_loaded(self) -> Any:
         if self._llm is not None:
@@ -44,6 +46,23 @@ class LlamaCppLLM(LocalLLM):
             self._grammar_cache[key] = LlamaGrammar.from_json_schema(key)
         return self._grammar_cache[key]
 
+    def set_prefix(self, prefix_text: str) -> None:
+        """Pre-evaluate and snapshot KV-cache state for the immutable interview prefix."""
+        self._prefix_text = prefix_text
+        self._prefix_state = None
+        if not self._config.enable_prefix_cache or not prefix_text:
+            return
+        llm = self._ensure_loaded()
+        llm.reset()
+        tokens = llm.tokenize(prefix_text.encode("utf-8"), add_bos=True)
+        if tokens:
+            llm.eval(tokens)
+            self._prefix_state = llm.save_state()
+
+    def clear_prefix(self) -> None:
+        self._prefix_text = None
+        self._prefix_state = None
+
     def complete_json(
         self,
         system_prompt: str,
@@ -52,14 +71,25 @@ class LlamaCppLLM(LocalLLM):
         max_tokens: int,
         deadline_seconds: float,
     ) -> LLMResponse:
+        del deadline_seconds
         t0 = time.monotonic()
         llm = self._ensure_loaded()
-        llm.reset()
+        prefix_hit = False
+        if self._config.enable_prefix_cache and self._prefix_state is not None:
+            llm.load_state(self._prefix_state)
+            prefix_hit = True
+        else:
+            llm.reset()
         grammar = self._get_grammar(json_schema)
 
+        effective_system = (
+            f"{self._prefix_text}\n\n{system_prompt}"
+            if self._prefix_text and not prefix_hit
+            else system_prompt
+        )
         result = llm.create_chat_completion(
             messages=[
-                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": effective_system},
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.0,
@@ -81,4 +111,5 @@ class LlamaCppLLM(LocalLLM):
             completion_tokens=int(usage.get("completion_tokens", 0)),
             elapsed_seconds=elapsed,
             finish_reason=str(choice.get("finish_reason", "stop")),
+            prefix_cache_hit=prefix_hit,
         )

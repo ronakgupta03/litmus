@@ -8,6 +8,13 @@ class MockLLM(LocalLLM):
 
     def __init__(self, default_payload: dict | None = None) -> None:
         self._default_payload = default_payload or {}
+        self._prefix_text: str | None = None
+
+    def set_prefix(self, prefix_text: str) -> None:
+        self._prefix_text = prefix_text
+
+    def clear_prefix(self) -> None:
+        self._prefix_text = None
 
     def complete_json(
         self,
@@ -23,4 +30,5 @@ class MockLLM(LocalLLM):
             completion_tokens=len(str(self._default_payload).split()),
             elapsed_seconds=0.0,
             finish_reason="stop",
+            prefix_cache_hit=self._prefix_text is not None,
         )
