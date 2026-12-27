@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from litmus.config import LitmusConfig
 from litmus.interview.planner import PreparedContext, prepare_interview
+from litmus.interview.ranker import rank_candidates
+from litmus.interview.reporter import generate_report
 from litmus.interview.state_machine import InterviewStateMachine
 from litmus.llm import LocalLLM, build_llm
 from litmus.schemas import (
     NoteItem,
     NotesReply,
     ProjectVerdict,
-    RankingItem,
-    RankingReply,
     ReportReply,
     SkillScore,
     SkillsBlock,
@@ -83,45 +83,22 @@ class LitmusCopilot:
         return to_harness_dict(self._sm.notes())
 
     def report(self) -> dict:
-        project_verdicts = [
-            ProjectVerdict(
-                name=p["name"],
-                repo=p["repo"],
-                verdict="Inconclusive",
-                evidence=[],
-            )
-            for p in self._projects
-        ]
+        if self._sm is not None:
+            return to_harness_dict(generate_report(self._sm))
         null_skill = SkillScore(level=None, evidence=[])
-        report = ReportReply(
+        fallback = ReportReply(
             verdict="Inconclusive",
             evidence=[],
-            summary=(
-                "Insufficient evidence in Phase 1 skeleton; all verdicts remain Inconclusive "
-                "and all skill levels are null until forensics and grading are wired."
-            ),
-            projects=project_verdicts,
-            skills=SkillsBlock(
-                ownership=null_skill,
-                understanding=null_skill,
-                design_reasoning=null_skill,
-            ),
+            summary="Interview was not started; verdict is Inconclusive and all skill levels are null.",
+            projects=[
+                ProjectVerdict(name=p["name"], repo=p["repo"], verdict="Inconclusive", evidence=[])
+                for p in self._projects
+            ],
+            skills=SkillsBlock(ownership=null_skill, understanding=null_skill, design_reasoning=null_skill),
             job_fit=[],
             heuristics=[],
         )
-        return to_harness_dict(report)
+        return to_harness_dict(fallback)
 
     def rank(self, job_description: dict, reports: list[dict]) -> dict:
-        del job_description
-        ordered = sorted(reports, key=lambda r: r["candidate"])
-        items = [
-            RankingItem(
-                candidate=entry["candidate"],
-                reason=(
-                    f"Phase 1 deterministic baseline order; verdict is "
-                    f"{entry.get('report', {}).get('verdict', 'Inconclusive')}."
-                ),
-            )
-            for entry in ordered
-        ]
-        return to_harness_dict(RankingReply(ranking=items))
+        return to_harness_dict(rank_candidates(job_description, reports))

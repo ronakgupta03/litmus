@@ -121,17 +121,31 @@ def _find_bundle(ctx: PreparedContext, repo: str | None, project: str | None) ->
     return ctx.project_bundles[0] if ctx.project_bundles else None
 
 
+_PROSE_NOISE = frozenset(
+    {
+        "walk", "through", "explain", "project", "code", "work", "works", "built", "build", "repo",
+        "placeholder", "replace", "answer", "candidate", "said", "example", "something", "anything",
+        "nothing", "everything", "nicely", "good", "well", "thing", "things", "using", "used",
+        "made", "make", "need", "needs", "want", "just", "also", "very", "more", "some", "most",
+        "other", "each", "only", "same", "first", "second", "third", "here", "there", "then",
+    }
+)
+
+
 def _build_grounding_vocab(
     bundle: ProjectForensicsBundle | None,
     retrieved_chunks: list,
     question: str,
 ) -> set[str]:
     """Collect concrete repo-specific technical tokens (symbols, filenames, build errors, tech)."""
+    del question
     vocab: set[str] = set()
     for ch in retrieved_chunks:
         vocab.update(tokenize_code(ch.path))
         vocab.update(tokenize_code(" ".join(ch.symbols)))
-        vocab.update(tokenize_code(ch.text))
+        # Only pull identifier-like/technical tokens from chunk text (skip HTML/markdown prose noise)
+        if not ch.path.lower().endswith((".md", ".txt", ".html")):
+            vocab.update(tokenize_code(ch.text))
     if bundle:
         if bundle.code:
             vocab.update(bundle.code.detected_technologies)
@@ -149,9 +163,7 @@ def _build_grounding_vocab(
         if bundle.git:
             for c in bundle.git.commits[:20]:
                 vocab.update(tokenize_code(c.subject))
-    # Remove trivial tokens that only echo generic question framing unless technical
-    q_generic = {"walk", "through", "explain", "project", "code", "work", "works", "built", "build", "repo"}
-    return {tok for tok in vocab if len(tok) >= 3 and tok not in q_generic}
+    return {tok for tok in vocab if len(tok) >= 3 and tok not in _PROSE_NOISE}
 
 
 def _match_jd_requirement(ctx: PreparedContext, question: str, active_probe: ProbeTarget | None) -> str | None:
@@ -449,7 +461,7 @@ def evaluate_answer(
     elif grounding_score >= 2 and has_l2:
         level = 2
         outcome = "verified"
-    elif grounding_score >= 1 and len(substance_tokens) >= 4:
+    elif grounding_score >= 2 and len(substance_tokens) >= 4:
         level = 1
         outcome = "partial"
     else:
