@@ -430,8 +430,11 @@ def _build_project_statements(
 
     # 3. Multi-author file boundary warning
     if git and git.unique_author_count >= 2 and git.candidate_commit_share < 0.50:
-        cand_sample = ", ".join(git.candidate_files[:4]) or "none"
-        other_sample = ", ".join(git.other_author_files[:4]) or "none"
+        code_set = set(code.source_files + code.test_files) if code else set()
+        cand_code = [f for f in git.candidate_files if f in code_set] or list(git.candidate_files)
+        other_code = [f for f in git.other_author_files if f in code_set] or list(git.other_author_files)
+        cand_sample = ", ".join(cand_code[:4]) or "none"
+        other_sample = ", ".join(other_code[:4]) or "none"
         _add_stmt(
             f"Multi-author repository: candidate primarily edited [{cand_sample}], while teammates authored [{other_sample}].",
             git.evidence_ids.get("other_author_commits", [])[:3],
@@ -515,7 +518,9 @@ def _build_probe_queue(
 
         # High-priority ownership anomaly probes
         if b.git and b.git.unique_author_count >= 2 and b.git.candidate_commit_share < 0.50:
-            other_sample = ", ".join(b.git.other_author_files[:2]) or "core modules"
+            code_set = set(b.code.source_files) if b.code else set()
+            other_src = [f for f in b.git.other_author_files if f in code_set] or list(b.git.other_author_files)
+            other_sample = ", ".join(other_src[:2]) or "core modules"
             anchors = tuple(b.git.evidence_ids.get("other_author_commits", [])[:2])
             probes.append(
                 ProbeTarget(

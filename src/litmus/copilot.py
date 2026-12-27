@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from litmus.config import LitmusConfig
 from litmus.interview.planner import PreparedContext, prepare_interview
+from litmus.interview.state_machine import InterviewStateMachine
 from litmus.llm import LocalLLM, build_llm
 from litmus.schemas import (
-    FeedbackReply,
     NoteItem,
     NotesReply,
     ProjectVerdict,
@@ -27,9 +27,8 @@ class LitmusCopilot:
         self._llm = llm
         self._mode: str = "copilot"
         self._ctx: PreparedContext | None = None
+        self._sm: InterviewStateMachine | None = None
         self._projects: list[dict] = []
-        self._turns: list[dict] = []
-        self._pending_question: str | None = None
 
     def _get_llm(self) -> LocalLLM:
         if self._llm is None:
@@ -45,9 +44,6 @@ class LitmusCopilot:
         mode: str,
     ) -> dict:
         self._mode = mode
-        self._turns = []
-        self._pending_question = None
-
         llm = self._get_llm()
         llm.clear_prefix()
         self._ctx = prepare_interview(
@@ -59,6 +55,7 @@ class LitmusCopilot:
             config=self._config,
             llm=llm,
         )
+        self._sm = InterviewStateMachine(self._ctx, llm, self._config)
         self._projects = [
             {"name": b.project_name, "repo": b.repo_name, "build_status": b.build_status}
             for b in self._ctx.project_bundles
@@ -66,49 +63,24 @@ class LitmusCopilot:
         return to_harness_dict(self._ctx.brief)
 
     def suggest(self) -> dict:
-        if self._mode == "ai_only" and len(self._turns) >= 1:
-            return to_harness_dict(
-                SuggestionReply(
-                    question=None,
-                    reason="Phase 1 skeleton completed its single probe turn in ai_only mode.",
-                )
-            )
-        target = self._projects[0]["name"] if self._projects else "your primary project"
-        return to_harness_dict(
-            SuggestionReply(
-                question=f"In a few sentences, what does {target} do and what part did you build?",
-                reason="Opening level-1 understanding and ownership probe.",
-                area="understanding",
-                project=target,
-            )
-        )
+        if self._sm is None:
+            return to_harness_dict(SuggestionReply(question=None, reason="Interview has not started."))
+        return to_harness_dict(self._sm.suggest())
 
     def asked(self, question: str) -> dict:
-        self._pending_question = question
+        if self._sm is not None:
+            self._sm.asked(question)
         return {}
 
     def record(self, candidate_answer: str) -> dict:
-        turn_num = len(self._turns) + 1
-        self._turns.append(
-            {
-                "turn": turn_num,
-                "question": self._pending_question or "",
-                "answer": candidate_answer,
-            }
-        )
-        self._pending_question = None
-        word_count = len(candidate_answer.split())
-        feedback = FeedbackReply(
-            assessment=f"Turn {turn_num} recorded ({word_count} words); Phase 4 will grade technical accuracy.",
-            follow_up=None,
-        )
-        return to_harness_dict(feedback)
+        if self._sm is None:
+            raise RuntimeError("record() called before start()")
+        return to_harness_dict(self._sm.record(candidate_answer))
 
     def notes(self) -> dict:
-        unclear = [
-            NoteItem(text="Awaiting Phase 2-4 forensics and answer evaluation.", evidence=[])
-        ]
-        return to_harness_dict(NotesReply(verified=[], contradicted=[], unclear=unclear))
+        if self._sm is None:
+            return to_harness_dict(NotesReply(verified=[], contradicted=[], unclear=[NoteItem(text="Not started.", evidence=[])]))
+        return to_harness_dict(self._sm.notes())
 
     def report(self) -> dict:
         project_verdicts = [
