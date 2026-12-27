@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 from litmus.config import LitmusConfig
+from litmus.interview.planner import PreparedContext, prepare_interview
 from litmus.llm import LocalLLM, build_llm
 from litmus.schemas import (
-    BriefReply,
     FeedbackReply,
     NoteItem,
     NotesReply,
-    PlanItem,
-    ProjectBrief,
     ProjectVerdict,
     RankingItem,
     RankingReply,
@@ -28,6 +26,7 @@ class LitmusCopilot:
         self._config = config or LitmusConfig.from_env()
         self._llm = llm
         self._mode: str = "copilot"
+        self._ctx: PreparedContext | None = None
         self._projects: list[dict] = []
         self._turns: list[dict] = []
         self._pending_question: str | None = None
@@ -45,43 +44,26 @@ class LitmusCopilot:
         build_results: list[dict],
         mode: str,
     ) -> dict:
-        del resume, job_description
         self._mode = mode
         self._turns = []
         self._pending_question = None
 
-        build_by_repo = {b["repo"]: b["status"] for b in build_results}
-        self._projects = []
-        project_briefs: list[ProjectBrief] = []
-
-        for repo in repos:
-            name = repo["name"]
-            status = build_by_repo.get(name, "unknown")
-            self._projects.append({"name": name, "repo": name, "build_status": status})
-            project_briefs.append(
-                ProjectBrief(
-                    name=name,
-                    repo=name,
-                    overview=f"Repository '{name}' loaded for Phase 1 skeleton verification.",
-                    relevance="Pending Phase 3 job-description relevance analysis.",
-                    build_status=status,  # type: ignore[arg-type]
-                    claims=[],
-                    statements=[],
-                )
-            )
-
-        plan = [
-            PlanItem(area="ownership", focus="Verify authorship and commit history."),
-            PlanItem(area="understanding", focus="Verify how core components work."),
-            PlanItem(area="design_reasoning", focus="Probe architectural trade-offs."),
-            PlanItem(area="job_fit", focus="Evaluate concrete job description requirements."),
-        ]
-        brief = BriefReply(
-            summary=f"Phase 1 skeleton prepared {len(project_briefs)} repository project(s) in {mode} mode.",
-            projects=project_briefs,
-            plan=plan,
+        llm = self._get_llm()
+        llm.clear_prefix()
+        self._ctx = prepare_interview(
+            resume=resume,
+            repos=repos,
+            job_description=job_description,
+            build_results=build_results,
+            mode=mode,
+            config=self._config,
+            llm=llm,
         )
-        return to_harness_dict(brief)
+        self._projects = [
+            {"name": b.project_name, "repo": b.repo_name, "build_status": b.build_status}
+            for b in self._ctx.project_bundles
+        ]
+        return to_harness_dict(self._ctx.brief)
 
     def suggest(self) -> dict:
         if self._mode == "ai_only" and len(self._turns) >= 1:
